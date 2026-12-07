@@ -1,0 +1,64 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Loyihani tayyorlash (ZIP bo'lsa ochadi)
+        run: |
+          if [ -f app/build.gradle ]; then
+            P="$PWD"
+          else
+            Z=$(ls *.zip | head -1)
+            echo "ZIP topildi: $Z"
+            mkdir -p "$RUNNER_TEMP/proj"
+            unzip -q "$Z" -d "$RUNNER_TEMP/proj"
+            P=$(dirname "$(find "$RUNNER_TEMP/proj" -name settings.gradle | head -1)")
+          fi
+          echo "PROJECT_DIR=$P" >> "$GITHUB_ENV"
+          ls -la "$P"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android litsenziyalarini qabul qilish
+        run: |
+          mkdir -p "$ANDROID_HOME/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "$ANDROID_HOME/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n" > "$ANDROID_HOME/licenses/android-sdk-preview-license"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: APK yig'ish
+        run: |
+          cd "$PROJECT_DIR"
+          gradle assembleDebug --no-daemon --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/NightWorld-debug.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NightWorld-APK
+          path: NightWorld-debug.apk
+
+      - name: Release yaratish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest NightWorld-debug.apk \
+            --title "Latest build" --notes "Avtomatik build ${GITHUB_SHA::7}" \
+            --target "$GITHUB_SHA"
